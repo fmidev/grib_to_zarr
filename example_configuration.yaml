@@ -1,0 +1,77 @@
+---
+keys: ["parameterNumber","parameterCategory","discipline","typeOfFirstFixedSurface","level"]
+
+levels:
+  - hybrid: &id001
+      grib2:
+        typeOfFirstFixedSurface: 105
+      cf:
+        standard_name: "hybrid"
+      values: '[i for i in range(1,66)]'
+
+  - height0: &id002
+      grib2:
+        typeOfFirstFixedSurface: 103
+      cf:
+        standard_name: "height"
+      values: [0]
+
+  - height0: &id003
+      grib2:
+        typeOfFirstFixedSurface: 103
+      cf:
+        standard_name: "height"
+      values: [2]
+
+time: &steps
+  steps: '[i for i in range(67)]'
+
+variables:
+  - name: u
+    cf:
+      standard_name: windspeed east
+      unit: m/s
+    grib2:
+      parameterCategory: 2
+      parameterNumber: 2
+      discipline: 0
+      typeOfFirstFixedSurface: 105
+    levels: *id001
+    time: *steps
+
+  - name: v
+    cf:
+      standard_name: windspeed north
+      unit: m/s
+    grib2:
+      parameterCategory: 2
+      parameterNumber: 3
+      discipline: 0
+      typeOfFirstFixedSurface: 105
+    levels: *id001
+    time: *steps
+
+  - name: q
+    cf:
+      standard_name: specific_humidity
+      unit: 1
+    grib2:
+      parameterCategory: 1
+      parameterNumber: 0
+      discipline: 0
+      typeOfFirstFixedSurface: 105
+    levels: *id001
+    time: *steps
+
+  - name: t
+    cf:
+      standard_name: air_temperature
+      unit: K
+    grib2:
+      parameterCategory: 0
+      parameterNumber: 0
+      discipline: 0
+      typeOfFirstFixedSurface: 105
+    levels: *id001
+    time: *steps
+
