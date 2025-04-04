@@ -10,44 +10,12 @@ import numpy as np
 import multiprocessing as mp
 from pathlib import Path
 from datetime import datetime
+from copy import deepcopy
+from config import parse_config
 
 #TODO move this to configuration
-# Define dimensions
-dims = ('time', 'level', 'y', 'x')
 shape = (1, 65, 1069, 949)
 chunks = (1, 65, 268, 317)  # Chunking along x and y
-
-def parse_config(filename):
-    """
-    TODO description
-    """
-    with open(filename, 'r') as f:
-        cfg = yaml.safe_load(f)
-
-    #evaluate python code in configuration
-    for level in cfg['levels']:
-        key = list(level.keys()).pop()
-        if type(level[key]['values']) == str:
-            level[key]['values'] = eval(level[key]['values'])
-
-    if type(cfg['time']['steps']) == str:
-        cfg['time']['steps'] = eval(cfg['time']['steps'])
-
-    #create a dictionary of fields to fetch
-    fields_dict = dict()
-    for field in cfg['variables']:
-        level_idx = 0
-        for level in field["levels"]["values"]:
-            current_field = field["grib2"].copy()
-            current_field["level"] = level
-            current_field["level_idx"] = level_idx
-            current_field["name"] = field["name"]
-            key = hash(tuple([current_field[key] for key in cfg["keys"]]))
-            fields_dict[key] = current_field
-
-            level_idx += 1
-
-    return cfg, fields_dict
 
 class grib_message:
     """
@@ -88,9 +56,12 @@ def parse_grib(gribfile,ds,field_dict,compute=False):
 
 def load_step(q,t):
     #TODO get steps from config
-    #TODO add coords and other metadata
     for step in range(12):
-        ds = xr.Dataset({var['name'] : (dims,da.zeros(shape,chunks=chunks,dtype='float32')) for var in config['variables']})
+        #TODO clean up the variable construction, probably offload it to a function that creates the DataArray, also shape and chunks should be set from config information
+        ds = xr.Dataset({var['name'] : xr.DataArray(data=da.zeros(shape,chunks=chunks,dtype='float32'),
+                                                    dims=var['dims'],
+                                                    coords={list(x.keys())[0] : xr.DataArray(list(x.values())[0].pop('values'), dims=list(x.keys())[0], attrs=list(x.values())[0]) for x in deepcopy(var['geometry']['cf']['coords'])},
+                                                    attrs=var['cf']) for var in config['variables']})
         gribfile = Path(f"{dataset}/{t.strftime('%Y%m%d%H%M')}/fc{t.strftime('%Y%m%d%H')}+{step:03d}grib2_mbr000")
         print(f"loading data from {gribfile}")
         while not gribfile.is_file():
@@ -108,8 +79,8 @@ def write_step(q):
         except FileExistsError:
             print(f"append to {s3_path}")
             ds.to_zarr(store=f"s3://{s3_bucket}/{s3_path}",mode="a-",append_dim="time",zarr_format=2,storage_options={"client_kwargs":{"endpoint_url": s3_url}})
-        except:
-            print("unexpected error")
+        except Exception as e:
+            print(e)
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description="Fetch command line arguments: year, month, step, stationfile, paramfile")
@@ -127,6 +98,7 @@ if __name__ == '__main__':
     dataset = os.environ["DATASET"]
 
     config,vardict = parse_config(args.config)
+    
     t = datetime.strptime(args.atime,"%Y%m%d%H%M")
 
     q = mp.Queue()
@@ -137,4 +109,4 @@ if __name__ == '__main__':
     writer.start()
     writer.join()
     loader.join()
-
+    

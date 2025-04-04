@@ -1,26 +1,60 @@
----
 keys: ["parameterNumber","parameterCategory","discipline","typeOfFirstFixedSurface","level"]
 
+geometries: 
+  - projection_lambert: &lambert
+      grib2:
+        shapeOfTheEarth: 6
+        gridDefinitionTemplateNumber: 30
+        Nx: 949
+        Ny: 1069
+        latitudeOfFirstGridPoint: 50319616
+        longitudeOfFirstGridPoint: 278280
+        LaD: 63300000
+        LoV: 15000000
+        Dx: 2500000
+        Dy: 2500000
+        scanningMode: 64
+        Latin1: 63300000
+        Latin2: 63300000
+      cf:
+        crs:
+          grid_mapping_name: lambert_conformal_conic
+          standard_parallel: [63.3,63.3]
+          longitude_of_central_meridian: 15.
+          latitude_of_projection_origin: 63.3
+          false_easting: 1060122.
+          false_northing: 1332567.
+          earth_radius: 6371229.
+        coords:
+          - x: &x
+              standard_name: projected x coordinate
+              unit: m
+              values: '[i*2500 for i in range(949)]'
+          - y: &y
+              standard_name: projected y coordinate
+              unit: m
+              values: '[i*2500 for i in range(1069)]'
+
 levels:
-  - hybrid: &id001
+  - hybrid: &hybrid
       grib2:
         typeOfFirstFixedSurface: 105
       cf:
-        standard_name: "hybrid"
+        standard_name: hybrid
       values: '[i for i in range(1,66)]'
 
-  - height0: &id002
+  - height0: &height0
       grib2:
         typeOfFirstFixedSurface: 103
       cf:
-        standard_name: "height"
+        standard_name: height
       values: [0]
 
-  - height0: &id003
+  - height2: &height2
       grib2:
         typeOfFirstFixedSurface: 103
       cf:
-        standard_name: "height"
+        standard_name: height
       values: [2]
 
 time: &steps
@@ -36,8 +70,10 @@ variables:
       parameterNumber: 2
       discipline: 0
       typeOfFirstFixedSurface: 105
-    levels: *id001
+    levels: *hybrid
     time: *steps
+    geometry: *lambert
+    dims: ["time","hybrid","y","x"]
 
   - name: v
     cf:
@@ -48,8 +84,10 @@ variables:
       parameterNumber: 3
       discipline: 0
       typeOfFirstFixedSurface: 105
-    levels: *id001
+    levels: *hybrid
     time: *steps
+    geometry: *lambert
+    dims: ["time","hybrid","y","x"]
 
   - name: q
     cf:
@@ -60,8 +98,10 @@ variables:
       parameterNumber: 0
       discipline: 0
       typeOfFirstFixedSurface: 105
-    levels: *id001
+    levels: *hybrid
     time: *steps
+    geometry: *lambert
+    dims: ["time","hybrid","y","x"]
 
   - name: t
     cf:
@@ -72,6 +112,7 @@ variables:
       parameterNumber: 0
       discipline: 0
       typeOfFirstFixedSurface: 105
-    levels: *id001
+    levels: *hybrid
     time: *steps
-
+    geometry: *lambert
+    dims: ["time","hybrid","y","x"]
