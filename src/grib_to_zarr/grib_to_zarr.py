@@ -11,7 +11,8 @@ import multiprocessing as mp
 from pathlib import Path
 from datetime import datetime
 from copy import deepcopy
-from config import parse_config
+
+from grib_to_zarr.config import parse_config
 
 #TODO move this to configuration
 shape = (1, 65, 1069, 949)
@@ -82,7 +83,7 @@ def write_step(q):
         except Exception as e:
             print(e)
 
-if __name__ == '__main__':
+def main():
     parser = argparse.ArgumentParser(description="Fetch command line arguments: year, month, step, stationfile, paramfile")
     parser.add_argument("--atime", type=str, help="Analysis time in %Y%m%d%H%M format")
     parser.add_argument("--bucket", type=str, help="S3 bucket to write to")
@@ -110,3 +111,7 @@ if __name__ == '__main__':
     writer.join()
     loader.join()
     
+
+if __name__ == '__main__':
+    main()
+
