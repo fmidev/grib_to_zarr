@@ -29,3 +29,7 @@ packages = ["grib_to_zarr"]
 
 [tool.setuptools.package-dir]
 "" = "src"
+
+[tool.black]
+line-length = 88
+target-version = ["py311"]
