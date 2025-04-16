@@ -1,16 +1,18 @@
+import sys
 import yaml
 import time
-import zarr
 import os
 import argparse
-import xarray as xr
-import dask.array as da
-import eccodes as ecc
-import numpy as np
 import multiprocessing as mp
 from pathlib import Path
 from datetime import datetime
 from copy import deepcopy
+
+import zarr
+import numpy as np
+import xarray as xr
+import dask.array as da
+import eccodes as ecc
 
 from grib_to_zarr.config import parse_config
 
@@ -122,12 +124,21 @@ def main():
     parser = argparse.ArgumentParser(
         description="Fetch command line arguments: year, month, step, stationfile, paramfile"
     )
-    parser.add_argument("--atime", type=str, help="Analysis time in %Y%m%d%H%M format")
-    parser.add_argument("--bucket", type=str, help="S3 bucket to write to")
-    parser.add_argument("--output", type=str, help="Zarr output filename")
-    parser.add_argument("--config", type=str, help="configuration file")
+    parser.add_argument(
+        "--atime", type=str, required=True, help="Analysis time in %Y%m%d%H%M format"
+    )
+    parser.add_argument(
+        "--bucket", type=str, required=True, help="S3 bucket to write to"
+    )
+    parser.add_argument(
+        "--output", type=str, required=True, help="Zarr output filename"
+    )
+    parser.add_argument("--config", type=str, required=True, help="configuration file")
 
-    args = parser.parse_args()
+    try:
+        args = parser.parse_args()
+    except:
+        parser.print_help()
 
     s3_bucket = args.bucket
     s3_path = args.output
