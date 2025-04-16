@@ -13,7 +13,8 @@ dependencies = [
 	"xarray",
 	"zarr",
 	"dask",
-	"eccodes"
+	"eccodes",
+	"s3fs"
 ]
 
 [project.optional-dependencies]

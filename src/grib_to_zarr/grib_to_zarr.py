@@ -13,6 +13,7 @@ import numpy as np
 import xarray as xr
 import dask.array as da
 import eccodes as ecc
+import fsspec
 
 from grib_to_zarr.config import parse_config
 
@@ -65,7 +66,8 @@ def parse_grib(gribfile, ds, field_dict, compute=False):
 
 def load_step(q, t):
     # TODO get steps from config
-    for step in range(12):
+    # for step in range(12):
+    for step in range(2):
         # TODO clean up the variable construction, probably offload it to a function that creates the DataArray, also shape and chunks should be set from config information
         ds = xr.Dataset(
             {
@@ -86,7 +88,7 @@ def load_step(q, t):
             }
         )
         gribfile = Path(
-            f"{dataset}/{t.strftime('%Y%m%d%H%M')}/fc{t.strftime('%Y%m%d%H')}+{step:03d}grib2_mbr000"
+            f"{dataset}/{t.strftime('%Y%m%d%H%M')}/fc{t.strftime('%Y%m%d%H')}+{step:03d}grib2_mbr005"
         )
         print(f"loading data from {gribfile}")
         while not gribfile.is_file():
@@ -96,28 +98,46 @@ def load_step(q, t):
         q.put(ds)
 
 
-def write_step(q):
+def write_step(q: mp.queues.Queue, store: zarr.storage.FsspecStore):
     # TODO get steps from config
-    for step in range(12):
+    # for step in range(12):
+    for step in range(2):
         ds = q.get()
         try:
-            ds.to_zarr(
-                store=f"s3://{s3_bucket}/{s3_path}",
-                mode="w-",
-                zarr_format=2,
-                storage_options={"client_kwargs": {"endpoint_url": s3_url}},
-            )
+            print("save to store:", store)
+            ds.to_zarr(store=store, mode="w-", zarr_format=2)
         except FileExistsError:
-            print(f"append to {s3_path}")
+            print("append to store:", store)
             ds.to_zarr(
-                store=f"s3://{s3_bucket}/{s3_path}",
+                store=store,
                 mode="a-",
                 append_dim="time",
                 zarr_format=2,
-                storage_options={"client_kwargs": {"endpoint_url": s3_url}},
             )
         except Exception as e:
             print(e)
+
+
+def get_file_store(uri: str, storage_options: dict = None) -> zarr.storage.FsspecStore:
+    """Get file interface from fsspec -compatible URI. Tested on s3 and local filesystem."""
+
+    protocol = fsspec.utils.get_protocol(uri)
+    path = uri.split("://", 1)[1]
+    storage_options = storage_options or {}
+
+    # Protocol-specific defaults
+    if protocol == "s3":
+        storage_options.setdefault(
+            "client_kwargs", {"endpoint_url": os.environ["S3_HOST"]}
+        )
+        storage_options.setdefault("asynchronous", True)
+
+    if protocol == "file":
+        return zarr.storage.LocalStore(f"/{path}")
+
+    return zarr.storage.FsspecStore(
+        fsspec.filesystem(protocol, **storage_options), path=path
+    )
 
 
 def main():
@@ -128,10 +148,16 @@ def main():
         "--atime", type=str, required=True, help="Analysis time in %Y%m%d%H%M format"
     )
     parser.add_argument(
-        "--bucket", type=str, required=True, help="S3 bucket to write to"
+        "--input",
+        type=str,
+        required=True,
+        help="Path to the input data. Any fsspec -compatible URI.",
     )
     parser.add_argument(
-        "--output", type=str, required=True, help="Zarr output filename"
+        "--output",
+        type=str,
+        required=True,
+        help="Path to the output data. Any fsspec -compatible URI.",
     )
     parser.add_argument("--config", type=str, required=True, help="configuration file")
 
@@ -140,17 +166,14 @@ def main():
     except:
         parser.print_help()
 
-    s3_bucket = args.bucket
-    s3_path = args.output
-    s3_url = os.environ["S3_HOST"]
-
+    global dataset, config, vardict
     dataset = os.environ["DATASET"]
-
     config, vardict = parse_config(args.config)
 
     t = datetime.strptime(args.atime, "%Y%m%d%H%M")
 
     q = mp.Queue()
+
     loader = mp.Process(
         target=load_step,
         args=(
@@ -158,7 +181,11 @@ def main():
             t,
         ),
     )
-    writer = mp.Process(target=write_step, args=(q,))
+
+    writer = mp.Process(
+        target=write_step,
+        args=(q, get_file_store(args.output)),
+    )
 
     loader.start()
     writer.start()
