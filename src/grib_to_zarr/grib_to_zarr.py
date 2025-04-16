@@ -7,6 +7,7 @@ import multiprocessing as mp
 from pathlib import Path
 from datetime import datetime
 from copy import deepcopy
+from typing import Tuple
 
 import zarr
 import numpy as np
@@ -20,6 +21,8 @@ from grib_to_zarr.config import parse_config
 # TODO move this to configuration
 shape = (1, 65, 1069, 949)
 chunks = (1, 65, 268, 317)  # Chunking along x and y
+
+Store = Tuple[fsspec.AbstractFileSystem, str]
 
 
 class grib_message:
@@ -47,24 +50,23 @@ class grib_message:
         return hash(tuple(values))
 
 
-def parse_grib(gribfile, ds, field_dict, compute=False):
-    with open(gribfile, "rb") as file:
-        while True:
-            m = grib_message(ecc.codes_grib_new_from_file(file))
-            if m.gid == None:
-                break
-            if (h := m.hash(config["keys"])) in field_dict.keys():
-                cfg = field_dict[h]
-                # TODO shape is hardcoded for now, make configurable in the future
-                ds[cfg["name"]][0, cfg["level_idx"], :, :] = ecc.codes_get_values(
-                    m.gid
-                ).reshape([1069, 949])
+def parse_grib(file, ds, field_dict, compute=False):
+    while True:
+        m = grib_message(ecc.codes_grib_new_from_file(file))
+        if m.gid == None:
+            break
+        if (h := m.hash(config["keys"])) in field_dict.keys():
+            cfg = field_dict[h]
+            # TODO shape is hardcoded for now, make configurable in the future
+            ds[cfg["name"]][0, cfg["level_idx"], :, :] = ecc.codes_get_values(
+                m.gid
+            ).reshape([1069, 949])
 
     if compute:
         ds.compute()
 
 
-def load_step(q, t):
+def load_step(q: mp.queues.Queue, t: datetime, store: Store):
     # TODO get steps from config
     # for step in range(12):
     for step in range(2):
@@ -88,13 +90,15 @@ def load_step(q, t):
             }
         )
         gribfile = Path(
-            f"{dataset}/{t.strftime('%Y%m%d%H%M')}/fc{t.strftime('%Y%m%d%H')}+{step:03d}grib2_mbr005"
+            f"{store[1]}/{t.strftime('%Y%m%d%H%M')}/fc{t.strftime('%Y%m%d%H')}+{step:03d}grib2_mbr005"
         )
-        print(f"loading data from {gribfile}")
+
         while not gribfile.is_file():
             time.sleep(3)
 
-        parse_grib(gribfile, ds, vardict)
+        with store[0].open(gribfile, "rb") as file:
+            parse_grib(file, ds, vardict)
+
         q.put(ds)
 
 
@@ -104,10 +108,8 @@ def write_step(q: mp.queues.Queue, store: zarr.storage.FsspecStore):
     for step in range(2):
         ds = q.get()
         try:
-            print("save to store:", store)
             ds.to_zarr(store=store, mode="w-", zarr_format=2)
         except FileExistsError:
-            print("append to store:", store)
             ds.to_zarr(
                 store=store,
                 mode="a-",
@@ -118,8 +120,10 @@ def write_step(q: mp.queues.Queue, store: zarr.storage.FsspecStore):
             print(e)
 
 
-def get_file_store(uri: str, storage_options: dict = None) -> zarr.storage.FsspecStore:
-    """Get file interface from fsspec -compatible URI. Tested on s3 and local filesystem."""
+def get_output_store(
+    uri: str, storage_options: dict = None
+) -> zarr.storage.FsspecStore:
+    """Get file interface from fsspec -compatible URI. This is for writing to zarr format. Tested on s3 and local filesystem."""
 
     protocol = fsspec.utils.get_protocol(uri)
     path = uri.split("://", 1)[1]
@@ -138,6 +142,12 @@ def get_file_store(uri: str, storage_options: dict = None) -> zarr.storage.Fsspe
     return zarr.storage.FsspecStore(
         fsspec.filesystem(protocol, **storage_options), path=path
     )
+
+
+def get_input_store(uri: str, storage_options: dict = None) -> Store:
+    """Get fsspec filessystem. This is for reading data. Tested on local filesystem."""
+    fs, path_in_fs = fsspec.core.url_to_fs(uri, anon=True)
+    return (fs, path_in_fs)
 
 
 def main():
@@ -166,8 +176,7 @@ def main():
     except:
         parser.print_help()
 
-    global dataset, config, vardict
-    dataset = os.environ["DATASET"]
+    global config, vardict
     config, vardict = parse_config(args.config)
 
     t = datetime.strptime(args.atime, "%Y%m%d%H%M")
@@ -176,15 +185,12 @@ def main():
 
     loader = mp.Process(
         target=load_step,
-        args=(
-            q,
-            t,
-        ),
+        args=(q, t, get_input_store(args.input)),
     )
 
     writer = mp.Process(
         target=write_step,
-        args=(q, get_file_store(args.output)),
+        args=(q, get_output_store(args.output)),
     )
 
     loader.start()
