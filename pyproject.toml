@@ -14,7 +14,8 @@ dependencies = [
 	"zarr",
 	"dask",
 	"eccodes",
-	"s3fs"
+	"s3fs",
+	"tqdm"
 ]
 
 [project.optional-dependencies]

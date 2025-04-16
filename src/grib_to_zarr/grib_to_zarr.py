@@ -15,6 +15,7 @@ import xarray as xr
 import dask.array as da
 import eccodes as ecc
 import fsspec
+from tqdm import tqdm
 
 from grib_to_zarr.config import parse_config
 
@@ -68,8 +69,9 @@ def parse_grib(file, ds, field_dict, compute=False):
 
 def load_step(q: mp.queues.Queue, t: datetime, store: Store):
     # TODO get steps from config
-    # for step in range(12):
-    for step in range(2):
+    for step in tqdm(
+        range(12), desc="Load grib files", unit="step", position=0, leave=True
+    ):
         # TODO clean up the variable construction, probably offload it to a function that creates the DataArray, also shape and chunks should be set from config information
         ds = xr.Dataset(
             {
@@ -104,8 +106,9 @@ def load_step(q: mp.queues.Queue, t: datetime, store: Store):
 
 def write_step(q: mp.queues.Queue, store: zarr.storage.FsspecStore):
     # TODO get steps from config
-    # for step in range(12):
-    for step in range(2):
+    for step in tqdm(
+        range(12), desc="Writing to Zarr", unit="step", position=1, leave=True
+    ):
         ds = q.get()
         try:
             ds.to_zarr(store=store, mode="w-", zarr_format=2)
