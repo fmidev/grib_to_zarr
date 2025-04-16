@@ -4,7 +4,7 @@ Convert grib files to zarr
 
 ## Features
 
-   Read a set of grib files from fsspec compatible uri and convert them to a single grib specified in fsspec compatible uri.
+   Read a set of grib files from fsspec compatible uri and convert them to a single zarr file specified in fsspec compatible uri.
 
 ## Requirements
 
