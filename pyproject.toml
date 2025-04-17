@@ -10,10 +10,11 @@ description = "Convert grib files to zarr"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-	"xarray",
-	"zarr",
+	"xarray>=2025.3.1",
+	"zarr>=3.0.6",
 	"dask",
 	"eccodes",
+	"fsspec>=2025.3.2",
 	"s3fs",
 	"tqdm"
 ]
