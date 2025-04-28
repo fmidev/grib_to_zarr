@@ -1,22 +1,29 @@
+import sys
 import yaml
 import time
-import zarr
 import os
 import argparse
-import xarray as xr
-import dask.array as da
-import eccodes as ecc
-import numpy as np
 import multiprocessing as mp
 from pathlib import Path
 from datetime import datetime
 from copy import deepcopy
+from typing import Tuple
+
+import zarr
+import numpy as np
+import xarray as xr
+import dask.array as da
+import eccodes as ecc
+import fsspec
+from tqdm import tqdm
 
 from grib_to_zarr.config import parse_config
 
 # TODO move this to configuration
 shape = (1, 65, 1069, 949)
 chunks = (1, 65, 268, 317)  # Chunking along x and y
+
+Store = Tuple[fsspec.AbstractFileSystem, str]
 
 
 class grib_message:
@@ -44,26 +51,27 @@ class grib_message:
         return hash(tuple(values))
 
 
-def parse_grib(gribfile, ds, field_dict, compute=False):
-    with open(gribfile, "rb") as file:
-        while True:
-            m = grib_message(ecc.codes_grib_new_from_file(file))
-            if m.gid == None:
-                break
-            if (h := m.hash(config["keys"])) in field_dict.keys():
-                cfg = field_dict[h]
-                # TODO shape is hardcoded for now, make configurable in the future
-                ds[cfg["name"]][0, cfg["level_idx"], :, :] = ecc.codes_get_values(
-                    m.gid
-                ).reshape([1069, 949])
+def parse_grib(file, ds, field_dict, compute=False):
+    while True:
+        m = grib_message(ecc.codes_grib_new_from_file(file))
+        if m.gid == None:
+            break
+        if (h := m.hash(config["keys"])) in field_dict.keys():
+            cfg = field_dict[h]
+            # TODO shape is hardcoded for now, make configurable in the future
+            ds[cfg["name"]][0, cfg["level_idx"], :, :] = ecc.codes_get_values(
+                m.gid
+            ).reshape([1069, 949])
 
     if compute:
         ds.compute()
 
 
-def load_step(q, t):
+def load_step(q: mp.queues.Queue, t: datetime, store: Store):
     # TODO get steps from config
-    for step in range(12):
+    for step in tqdm(
+        range(12), desc="Load grib files", unit="step", position=0, leave=True
+    ):
         # TODO clean up the variable construction, probably offload it to a function that creates the DataArray, also shape and chunks should be set from config information
         ds = xr.Dataset(
             {
@@ -84,70 +92,109 @@ def load_step(q, t):
             }
         )
         gribfile = Path(
-            f"{dataset}/{t.strftime('%Y%m%d%H%M')}/fc{t.strftime('%Y%m%d%H')}+{step:03d}grib2_mbr000"
+            f"{store[1]}/{t.strftime('%Y%m%d%H%M')}/fc{t.strftime('%Y%m%d%H')}+{step:03d}grib2_mbr005"
         )
-        print(f"loading data from {gribfile}")
+
         while not gribfile.is_file():
             time.sleep(3)
 
-        parse_grib(gribfile, ds, vardict)
+        with store[0].open(gribfile, "rb") as file:
+            parse_grib(file, ds, vardict)
+
         q.put(ds)
 
 
-def write_step(q):
+def write_step(q: mp.queues.Queue, store: zarr.storage.FsspecStore):
     # TODO get steps from config
-    for step in range(12):
+    for step in tqdm(
+        range(12), desc="Writing to Zarr", unit="step", position=1, leave=True
+    ):
         ds = q.get()
         try:
-            ds.to_zarr(
-                store=f"s3://{s3_bucket}/{s3_path}",
-                mode="w-",
-                zarr_format=2,
-                storage_options={"client_kwargs": {"endpoint_url": s3_url}},
-            )
+            ds.to_zarr(store=store, mode="w-", zarr_format=2)
         except FileExistsError:
-            print(f"append to {s3_path}")
             ds.to_zarr(
-                store=f"s3://{s3_bucket}/{s3_path}",
+                store=store,
                 mode="a-",
                 append_dim="time",
                 zarr_format=2,
-                storage_options={"client_kwargs": {"endpoint_url": s3_url}},
             )
         except Exception as e:
             print(e)
+
+
+def get_output_store(
+    uri: str, storage_options: dict = None
+) -> zarr.storage.FsspecStore:
+    """Get file interface from fsspec -compatible URI. This is for writing to zarr format. Tested on s3 and local filesystem."""
+
+    protocol = fsspec.utils.get_protocol(uri)
+    path = uri.split("://", 1)[1]
+    storage_options = storage_options or {}
+
+    # Protocol-specific defaults
+    if protocol == "s3":
+        storage_options.setdefault(
+            "client_kwargs", {"endpoint_url": os.environ["S3_HOST"]}
+        )
+        storage_options.setdefault("asynchronous", True)
+
+    if protocol == "file":
+        return zarr.storage.LocalStore(f"/{path}")
+
+    return zarr.storage.FsspecStore(
+        fsspec.filesystem(protocol, **storage_options), path=path
+    )
+
+
+def get_input_store(uri: str, storage_options: dict = None) -> Store:
+    """Get fsspec filessystem. This is for reading data. Tested on local filesystem."""
+    fs, path_in_fs = fsspec.core.url_to_fs(uri, anon=True)
+    return (fs, path_in_fs)
 
 
 def main():
     parser = argparse.ArgumentParser(
         description="Fetch command line arguments: year, month, step, stationfile, paramfile"
     )
-    parser.add_argument("--atime", type=str, help="Analysis time in %Y%m%d%H%M format")
-    parser.add_argument("--bucket", type=str, help="S3 bucket to write to")
-    parser.add_argument("--output", type=str, help="Zarr output filename")
-    parser.add_argument("--config", type=str, help="configuration file")
+    parser.add_argument(
+        "--atime", type=str, required=True, help="Analysis time in %Y%m%d%H%M format"
+    )
+    parser.add_argument(
+        "--input",
+        type=str,
+        required=True,
+        help="Path to the input data. Any fsspec -compatible URI.",
+    )
+    parser.add_argument(
+        "--output",
+        type=str,
+        required=True,
+        help="Path to the output data. Any fsspec -compatible URI.",
+    )
+    parser.add_argument("--config", type=str, required=True, help="configuration file")
 
-    args = parser.parse_args()
+    try:
+        args = parser.parse_args()
+    except:
+        parser.print_help()
 
-    s3_bucket = args.bucket
-    s3_path = args.output
-    s3_url = os.environ["S3_HOST"]
-
-    dataset = os.environ["DATASET"]
-
+    global config, vardict
     config, vardict = parse_config(args.config)
 
     t = datetime.strptime(args.atime, "%Y%m%d%H%M")
 
     q = mp.Queue()
+
     loader = mp.Process(
         target=load_step,
-        args=(
-            q,
-            t,
-        ),
+        args=(q, t, get_input_store(args.input)),
     )
-    writer = mp.Process(target=write_step, args=(q,))
+
+    writer = mp.Process(
+        target=write_step,
+        args=(q, get_output_store(args.output)),
+    )
 
     loader.start()
     writer.start()
