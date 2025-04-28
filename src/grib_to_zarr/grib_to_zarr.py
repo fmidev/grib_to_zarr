@@ -2,11 +2,11 @@ import sys
 import yaml
 import time
 import os
+import re
 import argparse
 import multiprocessing as mp
 from pathlib import Path
 from datetime import datetime
-from copy import deepcopy
 from typing import Tuple
 
 import zarr
@@ -15,6 +15,7 @@ import xarray as xr
 import dask.array as da
 import eccodes as ecc
 import fsspec
+import numcodecs
 from tqdm import tqdm
 
 from grib_to_zarr.config import parse_config
@@ -31,14 +32,14 @@ class grib_message:
     Class to wrap grib message to release memory through the destructor
     """
 
-    def __init__(self, gid):
+    def __init__(self, gid: int):
         self.gid = gid
 
     def __del__(self):
         if not self.gid == None:
             ecc.codes_release(self.gid)
 
-    def hash(self, keys):
+    def hash(self, keys: str):
         """
         Function to quickly check if message matches given keys
         """
@@ -51,67 +52,75 @@ class grib_message:
         return hash(tuple(values))
 
 
-def parse_grib(file, ds, field_dict, compute=False):
+def parse_grib(file: str, ds: xr.Dataset, field_dict: dict, compute=False):
     while True:
         m = grib_message(ecc.codes_grib_new_from_file(file))
         if m.gid == None:
             break
         if (h := m.hash(config["keys"])) in field_dict.keys():
             cfg = field_dict[h]
-            # TODO shape is hardcoded for now, make configurable in the future
             ds[cfg["name"]][0, cfg["level_idx"], :, :] = ecc.codes_get_values(
                 m.gid
-            ).reshape([1069, 949])
+            ).reshape([ecc.codes_get_long(m.gid,'Ny'), ecc.codes_get_long(m.gid,'Nx')])
 
     if compute:
         ds.compute()
 
 
 def load_step(q: mp.queues.Queue, t: datetime, store: Store):
-    # TODO get steps from config
     for step in tqdm(
-        range(12), desc="Load grib files", unit="step", position=0, leave=True
+        config["coordinates"][5]["step"]["values"], desc="Load grib files", unit="step", position=0, leave=True
     ):
         # TODO clean up the variable construction, probably offload it to a function that creates the DataArray, also shape and chunks should be set from config information
+
         ds = xr.Dataset(
             {
                 var["name"]: xr.DataArray(
                     data=da.zeros(shape, chunks=chunks, dtype="float32"),
                     dims=var["dims"],
                     coords={
-                        list(x.keys())[0]: xr.DataArray(
-                            list(x.values())[0].pop("values"),
-                            dims=list(x.keys())[0],
-                            attrs=list(x.values())[0],
+                            x['name']: xr.DataArray(
+                            x["values"],
+                            dims=x['name'],
+                            attrs=x['cf'],
                         )
-                        for x in deepcopy(var["geometry"]["cf"]["coords"])
-                    },
+                        for x in var["geometry"]["cf"]["coords"]
+                        } | 
+                        {var["time"]["name"]: xr.DataArray([step],dims=var["time"]["name"],attrs=var["time"]["cf"])} |
+                        {var['levels']['name']: xr.DataArray(var['levels']['values'],dims=var['levels']['name'],attrs=var['levels']['cf'])},
                     attrs=var["cf"],
                 )
                 for var in config["variables"]
             }
         )
-        gribfile = Path(
-            f"{store[1]}/{t.strftime('%Y%m%d%H%M')}/fc{t.strftime('%Y%m%d%H')}+{step:03d}grib2_mbr005"
-        )
 
-        while not gribfile.is_file():
+        # Allow to set a regex pattern to define what files belong to the step
+        indir = Path(f"{store[1]}/")
+        pattern = re.compile(config["I/O"]["regex"].format(step=step,t=t))
+
+        while not [item for item in indir.iterdir() if pattern.search(item.name)]:
+            print("sleep")
             time.sleep(3)
 
-        with store[0].open(gribfile, "rb") as file:
-            parse_grib(file, ds, vardict)
+        for filename in [item for item in indir.iterdir() if pattern.search(item.name)]:
+            with store[0].open(filename, "rb") as file:
+                parse_grib(file, ds, vardict)
 
         q.put(ds)
 
 
 def write_step(q: mp.queues.Queue, store: zarr.storage.FsspecStore):
-    # TODO get steps from config
+    compressor = numcodecs.Blosc(cname="zstd", clevel=5, shuffle=numcodecs.Blosc.SHUFFLE)
     for step in tqdm(
-        range(12), desc="Writing to Zarr", unit="step", position=1, leave=True
+        # TODO find unlimited dimension from coordinates from keyword "unlimited" and use that one here.
+        config["coordinates"][5]["step"]["values"], desc="Writing to Zarr", unit="step", position=1, leave=True
     ):
         ds = q.get()
         try:
-            ds.to_zarr(store=store, mode="w-", zarr_format=2)
+            ds.to_zarr(store=store, 
+                    mode="w-",
+                    encoding={var: {"compressor": compressor} for var in ds.data_vars},
+                    zarr_format=2)
         except FileExistsError:
             ds.to_zarr(
                 store=store,
@@ -181,6 +190,7 @@ def main():
 
     global config, vardict
     config, vardict = parse_config(args.config)
+    print(len(vardict))
 
     t = datetime.strptime(args.atime, "%Y%m%d%H%M")
 
