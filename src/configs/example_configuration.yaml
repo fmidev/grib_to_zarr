@@ -1,4 +1,57 @@
-keys: ["parameterNumber","parameterCategory","discipline","typeOfFirstFixedSurface","level"]
+keys: ["parameterNumber","parameterCategory","discipline","typeOfFirstFixedSurface","level","step"]
+
+coordinates:
+  - hybrid: &hybrid
+      name: hybrid
+      grib2:
+        typeOfFirstFixedSurface: 105
+      cf:
+        standard_name: hybrid
+      values: '[i for i in range(1,66)]'
+      chunk: 65
+
+  - height0: &height0
+      name: height0
+      grib2:
+        typeOfFirstFixedSurface: 103
+      cf:
+        standard_name: height
+      values: [0]
+      chunk: 1
+
+  - height2: &height2
+      name: height2
+      grib2:
+        typeOfFirstFixedSurface: 103
+      cf:
+        standard_name: height
+      values: [2]
+      chunk: 1
+
+  - x: &x
+      name: x
+      cf:
+        standard_name: projected x coordinate
+        unit: m
+      values: '[i*2500 for i in range(949)]'
+      chunk: 317
+
+  - y: &y
+      name: y
+      cf:
+        standard_name: projected y coordinate
+        unit: m
+      values: '[i*2500 for i in range(1069)]'
+      chunk: 268
+
+  - step: &steps
+      name: time
+      cf:
+        standard_name: leadtime
+        unit: hours
+      values: '[i for i in range(12)]'
+      chunk: 1
+      unlimited: true
 
 geometries: 
   - projection_lambert: &lambert
@@ -26,39 +79,13 @@ geometries:
           false_northing: 1332567.
           earth_radius: 6371229.
         coords:
-          - x: &x
-              standard_name: projected x coordinate
-              unit: m
-              values: '[i*2500 for i in range(949)]'
-          - y: &y
-              standard_name: projected y coordinate
-              unit: m
-              values: '[i*2500 for i in range(1069)]'
+          - *x
+          - *y
 
-levels:
-  - hybrid: &hybrid
-      grib2:
-        typeOfFirstFixedSurface: 105
-      cf:
-        standard_name: hybrid
-      values: '[i for i in range(1,66)]'
-
-  - height0: &height0
-      grib2:
-        typeOfFirstFixedSurface: 103
-      cf:
-        standard_name: height
-      values: [0]
-
-  - height2: &height2
-      grib2:
-        typeOfFirstFixedSurface: 103
-      cf:
-        standard_name: height
-      values: [2]
-
-time: &steps
-  steps: '[i for i in range(67)]'
+time: &step
+  steps: '[i for i in range(12)]'
+  standard_name: leadtime
+  unit: hours
 
 variables:
   - name: u
@@ -116,3 +143,6 @@ variables:
     time: *steps
     geometry: *lambert
     dims: ["time","hybrid","y","x"]
+
+I/O:
+   regex: "{t.year}{t.month:02d}.*{step:03d}grib"
