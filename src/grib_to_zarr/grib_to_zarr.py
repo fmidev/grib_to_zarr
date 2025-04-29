@@ -139,16 +139,16 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore):
         )
 
         # Allow to set a regex pattern to define what files belong to the step
-        indir = Path(f"{store.path}/{t.strftime('%Y%m%d%H%M')}/")
-
-        # regex: "{t.year}{t.month:02d}.*{step:03d}grib"
         pattern = re.compile(config["I/O"]["regex"].format(step=step, t=t))
 
-        while not [item for item in indir.iterdir() if pattern.search(item.name)]:
+        # Get the content of input storage
+        dir_content = store.store.ls(f"{store.path}/{t.strftime('%Y%m%d%H%M')}/", detail=False)
+
+        while not [item for item in dir_content if pattern.search(item)]:
             print("sleep")
             time.sleep(3)
 
-        for filename in [item for item in indir.iterdir() if pattern.search(item.name)]:
+        for filename in [item for item in dir_content if pattern.search(item)]:
             with store.store.open(filename, "rb") as file:
                 parse_grib(file, ds, vardict)
 
