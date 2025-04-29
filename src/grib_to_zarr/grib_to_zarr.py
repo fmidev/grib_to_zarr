@@ -80,9 +80,52 @@ class grib_message:
         return hash(tuple(values))
 
 
-def parse_grib(file: str, ds: xr.Dataset, field_dict: dict, compute=False):
+def grib_new_from_stream(stream):
+    """
+    GRIB message structure looks like this:
+    - "GRIB" (4 bytes, magic header)
+    - Total length (bytes 8-16, 8-byte integer in GRIB2) → gives the full size of the message
+    - ... (message body)
+    - "7777" (4 bytes, magic trailer)
+
+    -> find header, read length of the message and pass it to codes_new_from_message.
+    """
+
+    buffer = b""
     while True:
-        m = grib_message(ecc.codes_grib_new_from_file(file))
+        chunk = stream.read(4096)
+        if not chunk:
+            break
+        buffer += chunk
+
+        while True:
+            start = buffer.find(b"GRIB")
+            if start == -1:
+                # "GRIB" not found yet
+                break
+
+            if len(buffer) < start + 16:
+                # not enough data to read the length
+                break
+
+            # Read message length (in GRIB2, bytes 8-15)
+            total_length = int.from_bytes(
+                buffer[start + 8 : start + 16], byteorder="big"
+            )
+
+            if len(buffer) < start + total_length:
+                # not enough data for the full message yet
+                break
+
+            yield ecc.codes_new_from_message(buffer[start : start + total_length])
+
+            # remove processed message
+            buffer = buffer[start + total_length :]
+
+
+def parse_grib(file: str, ds: xr.Dataset, field_dict: dict, compute=False):
+    for gid in grib_new_from_stream(file):
+        m = grib_message(gid)
         if m.gid == None:
             break
         if (h := m.hash(config["keys"])) in field_dict.keys():
@@ -142,7 +185,9 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore):
         pattern = re.compile(config["I/O"]["regex"].format(step=step, t=t))
 
         # Get the content of input storage
-        dir_content = store.store.ls(f"{store.path}/{t.strftime('%Y%m%d%H%M')}/", detail=False)
+        dir_content = store.store.ls(
+            f"{store.path}/{t.strftime('%Y%m%d%H%M')}/", detail=False
+        )
 
         while not [item for item in dir_content if pattern.search(item)]:
             print("sleep")
