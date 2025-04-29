@@ -14,7 +14,7 @@ def parse_config(filename):
         if type(coordinate[key]["values"]) == str:
             coordinate[key]["values"] = eval(coordinate[key]["values"])
 
-    #if type(cfg["time"]["steps"]) == str:
+    # if type(cfg["time"]["steps"]) == str:
     #    cfg["time"]["steps"] = eval(cfg["time"]["steps"])
 
     # create a dictionary of fields to fetch

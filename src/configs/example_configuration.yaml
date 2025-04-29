@@ -83,7 +83,7 @@ geometries:
           - *y
 
 time: &step
-  steps: '[i for i in range(12)]'
+  steps: '[i for i in range(2)]'
   standard_name: leadtime
   unit: hours
 
@@ -145,4 +145,4 @@ variables:
     dims: ["time","hybrid","y","x"]
 
 I/O:
-   regex: "{t.year}{t.month:02d}.*{step:03d}grib"
+   regex: "{t.year}{t.month:02d}.*{step:03d}grib2_mbr000"

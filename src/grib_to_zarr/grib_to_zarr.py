@@ -7,7 +7,6 @@ import argparse
 import multiprocessing as mp
 from pathlib import Path
 from datetime import datetime
-from typing import Tuple
 
 import zarr
 import numpy as np
@@ -24,7 +23,36 @@ from grib_to_zarr.config import parse_config
 shape = (1, 65, 1069, 949)
 chunks = (1, 65, 268, 317)  # Chunking along x and y
 
-Store = Tuple[fsspec.AbstractFileSystem, str]
+
+class FileStore:
+    def __init__(self, uri: str, storage_options: dict | None = None):
+        self.uri = uri
+        self.storage_options = storage_options or {}
+        self.protocol = fsspec.utils.get_protocol(uri)
+        self.path = uri.split("://", 1)[1]
+
+
+class InputStore(FileStore):
+    def __init__(self, uri: str, storage_options: dict | None = None):
+        super().__init__(uri, storage_options)
+        if self.protocol == "s3":
+            self.storage_options.setdefault("use_listings_cache", False)
+
+        self.store = fsspec.filesystem(self.protocol, **self.storage_options)
+
+
+class OutputStore(FileStore):
+    def __init__(self, uri: str, storage_options: dict | None = None):
+        super().__init__(uri, storage_options)
+
+        if self.protocol == "s3":
+            self.storage_options.setdefault("asynchronous", True)
+
+        if self.protocol == "file":
+            self.store = zarr.storage.LocalStore(f"/{self.path}")
+        else:
+            fs = fsspec.filesystem(self.protocol, **self.storage_options)
+            self.store = zarr.storage.FsspecStore(fs, path=self.path)
 
 
 class grib_message:
@@ -61,15 +89,21 @@ def parse_grib(file: str, ds: xr.Dataset, field_dict: dict, compute=False):
             cfg = field_dict[h]
             ds[cfg["name"]][0, cfg["level_idx"], :, :] = ecc.codes_get_values(
                 m.gid
-            ).reshape([ecc.codes_get_long(m.gid,'Ny'), ecc.codes_get_long(m.gid,'Nx')])
+            ).reshape(
+                [ecc.codes_get_long(m.gid, "Ny"), ecc.codes_get_long(m.gid, "Nx")]
+            )
 
     if compute:
         ds.compute()
 
 
-def load_step(q: mp.queues.Queue, t: datetime, store: Store):
+def load_step(q: mp.queues.Queue, t: datetime, store: FileStore):
     for step in tqdm(
-        config["coordinates"][5]["step"]["values"], desc="Load grib files", unit="step", position=0, leave=True
+        config["coordinates"][5]["step"]["values"],
+        desc="Load grib files",
+        unit="step",
+        position=0,
+        leave=True,
     ):
         # TODO clean up the variable construction, probably offload it to a function that creates the DataArray, also shape and chunks should be set from config information
 
@@ -79,15 +113,25 @@ def load_step(q: mp.queues.Queue, t: datetime, store: Store):
                     data=da.zeros(shape, chunks=chunks, dtype="float32"),
                     dims=var["dims"],
                     coords={
-                            x['name']: xr.DataArray(
+                        x["name"]: xr.DataArray(
                             x["values"],
-                            dims=x['name'],
-                            attrs=x['cf'],
+                            dims=x["name"],
+                            attrs=x["cf"],
                         )
                         for x in var["geometry"]["cf"]["coords"]
-                        } | 
-                        {var["time"]["name"]: xr.DataArray([step],dims=var["time"]["name"],attrs=var["time"]["cf"])} |
-                        {var['levels']['name']: xr.DataArray(var['levels']['values'],dims=var['levels']['name'],attrs=var['levels']['cf'])},
+                    }
+                    | {
+                        var["time"]["name"]: xr.DataArray(
+                            [step], dims=var["time"]["name"], attrs=var["time"]["cf"]
+                        )
+                    }
+                    | {
+                        var["levels"]["name"]: xr.DataArray(
+                            var["levels"]["values"],
+                            dims=var["levels"]["name"],
+                            attrs=var["levels"]["cf"],
+                        )
+                    },
                     attrs=var["cf"],
                 )
                 for var in config["variables"]
@@ -95,71 +139,51 @@ def load_step(q: mp.queues.Queue, t: datetime, store: Store):
         )
 
         # Allow to set a regex pattern to define what files belong to the step
-        indir = Path(f"{store[1]}/")
-        pattern = re.compile(config["I/O"]["regex"].format(step=step,t=t))
+        indir = Path(f"{store.path}/{t.strftime('%Y%m%d%H%M')}/")
+
+        # regex: "{t.year}{t.month:02d}.*{step:03d}grib"
+        pattern = re.compile(config["I/O"]["regex"].format(step=step, t=t))
 
         while not [item for item in indir.iterdir() if pattern.search(item.name)]:
             print("sleep")
             time.sleep(3)
 
         for filename in [item for item in indir.iterdir() if pattern.search(item.name)]:
-            with store[0].open(filename, "rb") as file:
+            with store.store.open(filename, "rb") as file:
                 parse_grib(file, ds, vardict)
 
         q.put(ds)
 
 
-def write_step(q: mp.queues.Queue, store: zarr.storage.FsspecStore):
-    compressor = numcodecs.Blosc(cname="zstd", clevel=5, shuffle=numcodecs.Blosc.SHUFFLE)
+def write_step(q: mp.queues.Queue, store: FileStore):
+    compressor = numcodecs.Blosc(
+        cname="zstd", clevel=5, shuffle=numcodecs.Blosc.SHUFFLE
+    )
     for step in tqdm(
         # TODO find unlimited dimension from coordinates from keyword "unlimited" and use that one here.
-        config["coordinates"][5]["step"]["values"], desc="Writing to Zarr", unit="step", position=1, leave=True
+        config["coordinates"][5]["step"]["values"],
+        desc="Writing to Zarr",
+        unit="step",
+        position=1,
+        leave=True,
     ):
         ds = q.get()
         try:
-            ds.to_zarr(store=store, 
-                    mode="w-",
-                    encoding={var: {"compressor": compressor} for var in ds.data_vars},
-                    zarr_format=2)
+            ds.to_zarr(
+                store=store.store,
+                mode="w-",
+                encoding={var: {"compressor": compressor} for var in ds.data_vars},
+                zarr_format=2,
+            )
         except FileExistsError:
             ds.to_zarr(
-                store=store,
+                store=store.store,
                 mode="a-",
                 append_dim="time",
                 zarr_format=2,
             )
         except Exception as e:
             print(e)
-
-
-def get_output_store(
-    uri: str, storage_options: dict = None
-) -> zarr.storage.FsspecStore:
-    """Get file interface from fsspec -compatible URI. This is for writing to zarr format. Tested on s3 and local filesystem."""
-
-    protocol = fsspec.utils.get_protocol(uri)
-    path = uri.split("://", 1)[1]
-    storage_options = storage_options or {}
-
-    # Protocol-specific defaults
-    if protocol == "s3":
-        storage_options.setdefault(
-            "client_kwargs", {"endpoint_url": os.environ["S3_HOST"]}
-        )
-        storage_options.setdefault("asynchronous", True)
-
-    if protocol == "file":
-        return zarr.storage.LocalStore(f"/{path}")
-
-    return zarr.storage.FsspecStore(
-        fsspec.filesystem(protocol, **storage_options), path=path
-    )
-
-
-def get_input_store(uri: str, storage_options: dict = None) -> Store:
-    """Get fsspec filessystem. This is for reading data. Tested on local filesystem."""
-    fs, path_in_fs = fsspec.core.url_to_fs(uri, anon=True)
-    return (fs, path_in_fs)
 
 
 def main():
@@ -196,14 +220,19 @@ def main():
 
     q = mp.Queue()
 
+    storage_options = {"client_kwargs": {"endpoint_url": os.environ["S3_HOST"]}}
+
+    input_store = InputStore(args.input, storage_options=storage_options)
+    output_store = OutputStore(args.output, storage_options=storage_options)
+
     loader = mp.Process(
         target=load_step,
-        args=(q, t, get_input_store(args.input)),
+        args=(q, t, input_store),
     )
 
     writer = mp.Process(
         target=write_step,
-        args=(q, get_output_store(args.output)),
+        args=(q, output_store),
     )
 
     loader.start()
