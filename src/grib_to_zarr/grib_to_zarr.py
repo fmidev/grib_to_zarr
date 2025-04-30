@@ -87,13 +87,18 @@ class grib_message:
 
 def grib_new_from_stream(stream):
     """
-    GRIB message structure looks like this:
-    - "GRIB" (4 bytes, magic header)
-    - Total length (bytes 8-16, 8-byte integer in GRIB2) → gives the full size of the message
-    - ... (message body)
-    - "7777" (4 bytes, magic trailer)
+    GRIB message structure looks like this (ref. https://codes.ecmwf.int/grib/format/grib2/sections/0/):
 
-    -> find header, read length of the message and pass the message to codes_new_from_message.
+    Octets  Key             Type        Content
+    1-4 	identifier 	    ascii 	    "GRIB" (coded according to the International Alphabet No. 5.)
+    5-6 	reserved 	    unsigned 	Reserved
+    7 	    discipline 	    codetable 	Discipline - GRIB Master Table Number (see Code Table 0.0)
+    8 	    editionNumber 	unsigned 	GRIB Edition Number (currently 2)
+    9-16 	totalLength 	unsigned 	Total length of GRIB message in octets (including Section 0)
+
+    ... message body ...
+
+    -> find header, check the edition, read length of the message and pass the message to codes_new_from_message.
     """
 
     buffer = b""
@@ -105,26 +110,38 @@ def grib_new_from_stream(stream):
 
         while True:
             start = buffer.find(b"GRIB")
+
+            # Get the next chunk to the buffer
             if start == -1:
-                # "GRIB" not found yet
                 break
 
+            # Not enough data to read the edition
+            if len(buffer) < start + 8:
+                break
+
+            # Read message edition (in GRIB1 and GRIB2, octet 8)
+            edition = buffer[start + 7]
+            if edition != 2:
+                # Skip GRIB1 (by forcing to find the next GRIB identifier)
+                buffer = buffer[start + 4:]
+                continue
+
+            # Not enough data to read the length
             if len(buffer) < start + 16:
-                # not enough data to read the length
                 break
 
-            # Read message length (in GRIB2, bytes 8-15)
+            # Read message length (in GRIB2, octets 9-16)
             total_length = int.from_bytes(
                 buffer[start + 8 : start + 16], byteorder="big"
             )
 
+            # Not enough data for the full message yet
             if len(buffer) < start + total_length:
-                # not enough data for the full message yet
                 break
 
             yield ecc.codes_new_from_message(buffer[start : start + total_length])
 
-            # remove processed message
+            # Remove processed message
             buffer = buffer[start + total_length :]
 
 
