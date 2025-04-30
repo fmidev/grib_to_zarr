@@ -186,7 +186,7 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore):
 
         # Get the content of input storage
         dir_content = store.store.ls(
-            f"{store.path}/{t.strftime('%Y%m%d%H%M')}/", detail=False
+            f"{store.path}/", detail=False
         )
 
         while not [item for item in dir_content if pattern.search(item)]:
