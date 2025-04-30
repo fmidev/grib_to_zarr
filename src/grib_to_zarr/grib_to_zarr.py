@@ -7,6 +7,7 @@ import argparse
 import multiprocessing as mp
 from pathlib import Path
 from datetime import datetime
+from typing import TypeAlias
 
 import zarr
 import numpy as np
@@ -24,6 +25,9 @@ shape = (1, 65, 1069, 949)
 chunks = (1, 65, 268, 317)  # Chunking along x and y
 
 
+Configuration: TypeAlias = tuple[dict, dict]
+
+
 class FileStore:
     def __init__(self, uri: str, storage_options: dict | None = None):
         self.uri = uri
@@ -37,6 +41,7 @@ class InputStore(FileStore):
         super().__init__(uri, storage_options)
         if self.protocol == "s3":
             self.storage_options.setdefault("use_listings_cache", False)
+            self.storage_options.setdefault("asynchronous", False)
 
         self.store = fsspec.filesystem(self.protocol, **self.storage_options)
 
@@ -88,7 +93,7 @@ def grib_new_from_stream(stream):
     - ... (message body)
     - "7777" (4 bytes, magic trailer)
 
-    -> find header, read length of the message and pass it to codes_new_from_message.
+    -> find header, read length of the message and pass the message to codes_new_from_message.
     """
 
     buffer = b""
@@ -123,7 +128,7 @@ def grib_new_from_stream(stream):
             buffer = buffer[start + total_length :]
 
 
-def parse_grib(file: str, ds: xr.Dataset, field_dict: dict, compute=False):
+def parse_grib(file: str, ds: xr.Dataset, field_dict: dict, config, compute=False):
     for gid in grib_new_from_stream(file):
         m = grib_message(gid)
         if m.gid == None:
@@ -140,7 +145,10 @@ def parse_grib(file: str, ds: xr.Dataset, field_dict: dict, compute=False):
         ds.compute()
 
 
-def load_step(q: mp.queues.Queue, t: datetime, store: FileStore):
+def load_step(q: mp.queues.Queue, t: datetime, store: FileStore, c: Configuration):
+
+    config, vardict = c
+
     for step in tqdm(
         config["coordinates"][5]["step"]["values"],
         desc="Load grib files",
@@ -185,9 +193,7 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore):
         pattern = re.compile(config["I/O"]["regex"].format(step=step, t=t))
 
         # Get the content of input storage
-        dir_content = store.store.ls(
-            f"{store.path}/", detail=False
-        )
+        dir_content = store.store.ls(f"{store.path}/", detail=False)
 
         while not [item for item in dir_content if pattern.search(item)]:
             print("sleep")
@@ -195,15 +201,18 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore):
 
         for filename in [item for item in dir_content if pattern.search(item)]:
             with store.store.open(filename, "rb") as file:
-                parse_grib(file, ds, vardict)
+                parse_grib(file, ds, vardict, config)
 
         q.put(ds)
 
 
-def write_step(q: mp.queues.Queue, store: FileStore):
+def write_step(q: mp.queues.Queue, store: FileStore, c: Configuration):
     compressor = numcodecs.Blosc(
         cname="zstd", clevel=5, shuffle=numcodecs.Blosc.SHUFFLE
     )
+
+    config, _ = c
+
     for step in tqdm(
         # TODO find unlimited dimension from coordinates from keyword "unlimited" and use that one here.
         config["coordinates"][5]["step"]["values"],
@@ -232,6 +241,10 @@ def write_step(q: mp.queues.Queue, store: FileStore):
 
 
 def main():
+
+    # Ensures fork-safe multiprocessing
+    mp.set_start_method("spawn", force=True)
+
     parser = argparse.ArgumentParser(
         description="Fetch command line arguments: year, month, step, stationfile, paramfile"
     )
@@ -257,27 +270,22 @@ def main():
     except:
         parser.print_help()
 
-    global config, vardict
-    config, vardict = parse_config(args.config)
-    print(len(vardict))
-
     t = datetime.strptime(args.atime, "%Y%m%d%H%M")
 
     q = mp.Queue()
 
     storage_options = {"client_kwargs": {"endpoint_url": os.environ["S3_HOST"]}}
-
     input_store = InputStore(args.input, storage_options=storage_options)
     output_store = OutputStore(args.output, storage_options=storage_options)
 
     loader = mp.Process(
         target=load_step,
-        args=(q, t, input_store),
+        args=(q, t, input_store, parse_config(args.config)),
     )
 
     writer = mp.Process(
         target=write_step,
-        args=(q, output_store),
+        args=(q, output_store, parse_config(args.config)),
     )
 
     loader.start()

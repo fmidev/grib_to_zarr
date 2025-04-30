@@ -145,4 +145,4 @@ variables:
     dims: ["time","hybrid","y","x"]
 
 I/O:
-   regex: "{t.year}{t.month:02d}.*{step:03d}grib2_mbr000"
+   regex: "{t.year}{t.month:02d}.*{step:03d}grib2_mbr005"
