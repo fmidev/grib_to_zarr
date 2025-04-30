@@ -17,6 +17,7 @@ import eccodes as ecc
 import fsspec
 import numcodecs
 from tqdm import tqdm
+from gribapi.errors import GribInternalError
 
 from grib_to_zarr.config import parse_config
 
@@ -139,7 +140,12 @@ def grib_new_from_stream(stream):
             if len(buffer) < start + total_length:
                 break
 
-            yield ecc.codes_new_from_message(buffer[start : start + total_length])
+            try:
+                message = ecc.codes_new_from_message(buffer[start : start + total_length])
+                yield message
+            except GribInternalError as err:
+                # log error and skip to the next message
+                print(err)
 
             # Remove processed message
             buffer = buffer[start + total_length :]
