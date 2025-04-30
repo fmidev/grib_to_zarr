@@ -154,8 +154,6 @@ def grib_new_from_stream(stream):
 def parse_grib(file: str, ds: xr.Dataset, field_dict: dict, config, compute=False):
     for gid in grib_new_from_stream(file):
         m = grib_message(gid)
-        if m.gid == None:
-            break
         if (h := m.hash(config["keys"])) in field_dict.keys():
             cfg = field_dict[h]
             ds[cfg["name"]][0, cfg["level_idx"], :, :] = ecc.codes_get_values(
