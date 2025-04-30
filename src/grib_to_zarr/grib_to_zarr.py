@@ -124,7 +124,7 @@ def grib_new_from_stream(stream):
             edition = buffer[start + 7]
             if edition != 2:
                 # Skip GRIB1 (by forcing to find the next GRIB identifier)
-                buffer = buffer[start + 4:]
+                buffer = buffer[start + 4 :]
                 continue
 
             # Not enough data to read the length
@@ -141,7 +141,9 @@ def grib_new_from_stream(stream):
                 break
 
             try:
-                message = ecc.codes_new_from_message(buffer[start : start + total_length])
+                message = ecc.codes_new_from_message(
+                    buffer[start : start + total_length]
+                )
                 yield message
             except GribInternalError as err:
                 # log error and skip to the next message
