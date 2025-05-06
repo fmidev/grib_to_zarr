@@ -21,13 +21,7 @@ from gribapi.errors import GribInternalError
 
 from grib_to_zarr.config import parse_config
 
-# TODO move this to configuration
-shape = (1, 65, 1069, 949)
-chunks = (1, 65, 268, 317)  # Chunking along x and y
-
-
 Configuration: TypeAlias = tuple[dict, dict]
-
 
 class FileStore:
     def __init__(self, uri: str, storage_options: dict | None = None):
@@ -80,11 +74,26 @@ class grib_message:
         values = []
         for key in keys:
             try:
-                values.append(ecc.codes_get_long(self.gid, key))
+                values.append(self.get_long(key))
             except:
                 print("key does not exist: ", key)
         return hash(tuple(values))
 
+    def get_values(self):
+        values = ecc.codes_get_values(self.gid)
+
+        # take into account missing values
+        if ecc.codes_get(self.gid, 'bitmapPresent'):
+            bitmap = ecc.codes_get_array(self.gid, 'bitmap')
+            bitmap_array = np.array(bitmap, dtype=bool)
+            values[~bitmap_array] = np.nan
+
+        # TODO generalize: this depends on column order of the data in scanning mode (Table 3.4) and grid definition template number (table 3.1)
+        # Also Ny and Nx are projection dependend and can be Nj, Ni in other cases
+        return values.reshape([self.get_long("Ny"), self.get_long("Nx")])
+
+    def get_long(self, key):
+        return ecc.codes_get_long(self.gid, key)
 
 def grib_new_from_stream(stream):
     """
@@ -158,11 +167,7 @@ def parse_grib(file: str, ds: xr.Dataset, field_dict: dict, config, compute=Fals
         m = grib_message(gid)
         if (h := m.hash(config["keys"])) in field_dict.keys():
             cfg = field_dict[h]
-            ds[cfg["name"]][0, cfg["level_idx"], :, :] = ecc.codes_get_values(
-                m.gid
-            ).reshape(
-                [ecc.codes_get_long(m.gid, "Ny"), ecc.codes_get_long(m.gid, "Nx")]
-            )
+            ds[cfg["name"]][0, cfg["level_idx"], :, :] = m.get_values()
 
     if compute:
         ds.compute()
@@ -172,39 +177,34 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore, c: Configuratio
 
     config, vardict = c
 
+    for coordinate in config["coordinates"]:
+        coordinate = next(iter(coordinate.values()))
+        if coordinate.get("unlimited", False):
+            steps = coordinate["values"]
+
     for step in tqdm(
-        config["coordinates"][5]["step"]["values"],
+        steps,
         desc="Load grib files",
         unit="step",
         position=0,
         leave=True,
     ):
-        # TODO clean up the variable construction, probably offload it to a function that creates the DataArray, also shape and chunks should be set from config information
-
         ds = xr.Dataset(
             {
                 var["name"]: xr.DataArray(
-                    data=da.zeros(shape, chunks=chunks, dtype="float32"),
-                    dims=var["dims"],
+                    data=da.full(
+                        [1 if d.get("unlimited", False) else len(d["values"]) for d in var["dims"]], 
+                        np.nan, 
+                        chunks=[d["chunk"] for d in var["dims"]], 
+                        dtype="float32"),
+                    dims=[d["name"] for d in var["dims"]],
                     coords={
-                        x["name"]: xr.DataArray(
-                            x["values"],
-                            dims=x["name"],
-                            attrs=x["cf"],
+                        d["name"]: xr.DataArray(
+                            [step] if d.get("unlimited", False) else d["values"],
+                            dims=d["name"],
+                            attrs=d["cf"],
                         )
-                        for x in var["geometry"]["cf"]["coords"]
-                    }
-                    | {
-                        var["time"]["name"]: xr.DataArray(
-                            [step], dims=var["time"]["name"], attrs=var["time"]["cf"]
-                        )
-                    }
-                    | {
-                        var["levels"]["name"]: xr.DataArray(
-                            var["levels"]["values"],
-                            dims=var["levels"]["name"],
-                            attrs=var["levels"]["cf"],
-                        )
+                        for d in var["dims"]
                     },
                     attrs=var["cf"],
                 )
@@ -236,9 +236,13 @@ def write_step(q: mp.queues.Queue, store: FileStore, c: Configuration):
 
     config, _ = c
 
+    for coordinate in config["coordinates"]:
+        coordinate = next(iter(coordinate.values()))
+        if "unlimited" in coordinate.keys() and coordinate["unlimited"]:
+            steps = coordinate["values"]
+
     for step in tqdm(
-        # TODO find unlimited dimension from coordinates from keyword "unlimited" and use that one here.
-        config["coordinates"][5]["step"]["values"],
+        steps,
         desc="Writing to Zarr",
         unit="step",
         position=1,

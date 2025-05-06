@@ -100,7 +100,11 @@ variables:
     levels: *hybrid
     time: *steps
     geometry: *lambert
-    dims: ["time","hybrid","y","x"]
+    dims:
+      - *steps
+      - *hybrid
+      - *y
+      - *x
 
   - name: v
     cf:
@@ -114,7 +118,11 @@ variables:
     levels: *hybrid
     time: *steps
     geometry: *lambert
-    dims: ["time","hybrid","y","x"]
+    dims:
+      - *steps
+      - *hybrid
+      - *y
+      - *x
 
   - name: q
     cf:
@@ -128,7 +136,11 @@ variables:
     levels: *hybrid
     time: *steps
     geometry: *lambert
-    dims: ["time","hybrid","y","x"]
+    dims:
+      - *steps
+      - *hybrid
+      - *y
+      - *x
 
   - name: t
     cf:
@@ -142,7 +154,11 @@ variables:
     levels: *hybrid
     time: *steps
     geometry: *lambert
-    dims: ["time","hybrid","y","x"]
+    dims:
+      - *steps
+      - *hybrid
+      - *y
+      - *x
 
 I/O:
-   regex: "{t.year}{t.month:02d}.*{step:03d}grib2_mbr005"
+   regex: "{t.year}{t.month:02d}.*{step:03d}grib2_mbr000"
