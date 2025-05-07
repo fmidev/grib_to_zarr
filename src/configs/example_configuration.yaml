@@ -6,7 +6,11 @@ coordinates:
       grib2:
         typeOfFirstFixedSurface: 105
       cf:
-        standard_name: hybrid
+        computed_standard_name:  "air_pressure"
+        formula:                 "p(n,k,j,i) = ap(k) + b(k)*ps(n,j,i)"
+        formula_terms:           "ap: a b: b ps: ps"
+        positive:                "down"
+        standard_name:           "atmosphere_hybrid_sigma_pressure_coordinate"
       values: '[i for i in range(1,66)]'
       chunk: 65
 
@@ -16,6 +20,7 @@ coordinates:
         typeOfFirstFixedSurface: 103
       cf:
         standard_name: height
+        units: m
       values: [0]
       chunk: 1
 
@@ -25,6 +30,7 @@ coordinates:
         typeOfFirstFixedSurface: 103
       cf:
         standard_name: height
+        units: m
       values: [2]
       chunk: 1
 
@@ -32,7 +38,7 @@ coordinates:
       name: x
       cf:
         standard_name: projected x coordinate
-        unit: m
+        units: m
       values: '[i*2500 for i in range(949)]'
       chunk: 317
 
@@ -40,15 +46,15 @@ coordinates:
       name: y
       cf:
         standard_name: projected y coordinate
-        unit: m
+        units: m
       values: '[i*2500 for i in range(1069)]'
       chunk: 268
 
   - step: &steps
       name: time
       cf:
-        standard_name: leadtime
-        unit: hours
+        long_name: leadtime
+        units: hours
       values: '[i for i in range(12)]'
       chunk: 1
       unlimited: true
@@ -82,16 +88,11 @@ geometries:
           - *x
           - *y
 
-time: &step
-  steps: '[i for i in range(12)]'
-  standard_name: leadtime
-  unit: hours
-
 variables:
   - name: u
     cf:
-      standard_name: windspeed east
-      unit: m/s
+      standard_name: x_wind
+      units: m s-1
     grib2:
       parameterCategory: 2
       parameterNumber: 2
@@ -108,8 +109,8 @@ variables:
 
   - name: v
     cf:
-      standard_name: windspeed north
-      unit: m/s
+      standard_name: y_wind
+      units: m s-1
     grib2:
       parameterCategory: 2
       parameterNumber: 3
@@ -127,7 +128,7 @@ variables:
   - name: q
     cf:
       standard_name: specific_humidity
-      unit: 1
+      units: 1
     grib2:
       parameterCategory: 1
       parameterNumber: 0
@@ -145,7 +146,7 @@ variables:
   - name: t
     cf:
       standard_name: air_temperature
-      unit: K
+      units: K
     grib2:
       parameterCategory: 0
       parameterNumber: 0
