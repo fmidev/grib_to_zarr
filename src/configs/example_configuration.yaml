@@ -6,6 +6,7 @@ coordinates:
       grib2:
         typeOfFirstFixedSurface: 105
       cf:
+        axis: "Z"
         computed_standard_name:  "air_pressure"
         formula:                 "p(n,k,j,i) = ap(k) + b(k)*ps(n,j,i)"
         formula_terms:           "ap: a b: b ps: ps"
@@ -19,6 +20,7 @@ coordinates:
       grib2:
         typeOfFirstFixedSurface: 103
       cf:
+        axis: Z
         standard_name: height
         units: m
       values: [0]
@@ -29,6 +31,7 @@ coordinates:
       grib2:
         typeOfFirstFixedSurface: 103
       cf:
+        axis: Z
         standard_name: height
         units: m
       values: [2]
@@ -37,6 +40,7 @@ coordinates:
   - x: &x
       name: x
       cf:
+        axis: X
         standard_name: projected x coordinate
         units: m
       values: '[i*2500 for i in range(949)]'
@@ -45,6 +49,7 @@ coordinates:
   - y: &y
       name: y
       cf:
+        axis: Y
         standard_name: projected y coordinate
         units: m
       values: '[i*2500 for i in range(1069)]'
@@ -53,6 +58,7 @@ coordinates:
   - step: &steps
       name: time
       cf:
+        axis: T
         long_name: leadtime
         units: hours
       values: '[i for i in range(12)]'
@@ -98,8 +104,6 @@ variables:
       parameterNumber: 2
       discipline: 0
       typeOfFirstFixedSurface: 105
-    levels: *hybrid
-    time: *steps
     geometry: *lambert
     dims:
       - *steps
@@ -116,8 +120,6 @@ variables:
       parameterNumber: 3
       discipline: 0
       typeOfFirstFixedSurface: 105
-    levels: *hybrid
-    time: *steps
     geometry: *lambert
     dims:
       - *steps
@@ -134,8 +136,6 @@ variables:
       parameterNumber: 0
       discipline: 0
       typeOfFirstFixedSurface: 105
-    levels: *hybrid
-    time: *steps
     geometry: *lambert
     dims:
       - *steps
@@ -152,8 +152,6 @@ variables:
       parameterNumber: 0
       discipline: 0
       typeOfFirstFixedSurface: 105
-    levels: *hybrid
-    time: *steps
     geometry: *lambert
     dims:
       - *steps

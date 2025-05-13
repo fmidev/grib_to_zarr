@@ -14,16 +14,20 @@ def parse_config(filename):
         if type(coordinate[key]["values"]) == str:
             coordinate[key]["values"] = eval(coordinate[key]["values"])
 
-    # if type(cfg["time"]["steps"]) == str:
-    #    cfg["time"]["steps"] = eval(cfg["time"]["steps"])
-
     # create a dictionary of fields to fetch
     fields_dict = dict()
     for field in cfg["variables"]:
+        # find vertical coordinate
+        for dim in field["dims"]:
+            if dim["cf"]["axis"] == "Z":
+                levels = dim["values"]
+            if dim["cf"]["axis"] == "T":
+                steps = dim["values"]
+
         level_idx = 0
-        for level in field["levels"]["values"]:
+        for level in levels:
             step_idx = 0
-            for step in field["time"]["values"]:
+            for step in steps:
                 current_field = field["grib2"].copy()
                 current_field["level"] = level
                 current_field["level_idx"] = level_idx
