@@ -8,6 +8,7 @@ import multiprocessing as mp
 from pathlib import Path
 from datetime import datetime
 from typing import TypeAlias
+from itertools import chain
 
 import zarr
 import numpy as np
@@ -196,7 +197,7 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore, c: Configuratio
                         [1 if d.get("unlimited", False) else len(d["values"]) for d in var["dims"]], 
                         np.nan, 
                         chunks=[d["chunk"] for d in var["dims"]], 
-                        dtype="float32"),
+                        dtype="float32") if not var.get("values", False) else var.get("values"),
                     dims=[d["name"] for d in var["dims"]],
                     coords={
                         d["name"]: xr.DataArray(
@@ -208,8 +209,8 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore, c: Configuratio
                     },
                     attrs=var["cf"],
                 )
-                for var in config["variables"]
-            }
+                for var in config["variables"] + list(chain(*[next(iter(c.values())).get("parameters",[]) for c in config['coordinates']]))
+            } 
         )
 
         # Allow to set a regex pattern to define what files belong to the step
