@@ -17,6 +17,7 @@ def parse_config(filename):
     # create a dictionary of fields to fetch
     fields_dict = dict()
     for field in cfg["variables"]:
+        field["cf"]["grid_mapping"] = field["geometry"]["name"]
         # find vertical coordinate
         for dim in field["dims"]:
             if dim["cf"]["axis"] == "Z":
@@ -39,5 +40,12 @@ def parse_config(filename):
                 step_idx += 1
 
             level_idx += 1
+
+    for geometry in cfg["geometries"]:
+        geometry = next(iter(geometry.values()))
+        cfg["variables"].append({"name"  : geometry["name"],
+                                 "cf"    : geometry["cf"]["crs"],
+                                 "values": 0,
+                                 "dims"  : []})
 
     return cfg, fields_dict

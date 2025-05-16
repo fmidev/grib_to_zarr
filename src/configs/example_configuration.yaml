@@ -114,6 +114,7 @@ coordinates:
 
 geometries: 
   - projection_lambert: &lambert
+      name: lambert
       grib2:
         shapeOfTheEarth: 6
         gridDefinitionTemplateNumber: 30
