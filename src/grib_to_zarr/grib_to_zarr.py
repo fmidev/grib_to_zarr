@@ -197,7 +197,7 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore, c: Configuratio
                         [1 if d.get("unlimited", False) else len(d["values"]) for d in var["dims"]], 
                         np.nan, 
                         chunks=[d["chunk"] for d in var["dims"]], 
-                        dtype="float32") if not var.get("values", False) else var.get("values"),
+                        dtype="float32") if not isinstance(var.get("values", False),(list,np.ndarray,float,int)) else var.get("values"),
                     dims=[d["name"] for d in var["dims"]],
                     coords={
                         d["name"]: xr.DataArray(
@@ -205,7 +205,7 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore, c: Configuratio
                             dims=d["name"],
                             attrs=d["cf"],
                         )
-                        for d in var["dims"]
+                        for d in var["dims"] + var["coordinates"]
                     },
                     attrs=var["cf"],
                 )

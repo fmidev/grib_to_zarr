@@ -1,5 +1,22 @@
 import yaml
+import pyproj 
+import numpy as np
 
+def latlon(geometry):
+    # Fetch Projection
+    crs = pyproj.CRS.from_cf(geometry["cf"]["crs"])
+
+    # Build coordinate transform
+    proj = pyproj.Proj.from_crs(crs, 4326, always_xy=True)
+
+    # TODO have to make sure that X and Y are in correct order. Use axis attribute to figure out the correct coords.
+    # create grid
+    X,Y = np.meshgrid(geometry["cf"]["coords"][1]["values"],geometry["cf"]["coords"][0]["values"])
+
+    # compute grid
+    LON, LAT = proj.transform(X,Y)
+    
+    return LAT, LON
 
 def parse_config(filename):
     """
@@ -47,5 +64,17 @@ def parse_config(filename):
                                  "cf"    : geometry["cf"]["crs"],
                                  "values": 0,
                                  "dims"  : []})
+        LAT, LON = latlon(geometry)
+        cfg["variables"].append({"name" : "latitude",
+                                 "cf"   : { "standard_name" : "latitude", "units" : "degree_north"},
+                                 "values": LAT,
+                                 "dims" : geometry["cf"]["coords"]
+                                 })
+
+        cfg["variables"].append({"name" : "longitude",
+                                 "cf"   : { "standard_name" : "longitude", "units" : "degree_east"},
+                                 "values": LON,
+                                 "dims" : geometry["cf"]["coords"]
+                                 })
 
     return cfg, fields_dict
