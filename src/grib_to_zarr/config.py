@@ -38,15 +38,15 @@ def parse_config(filename):
         # find vertical coordinate
         for dim in field["dims"]:
             if dim["cf"]["axis"] == "Z":
-                levels = dim["values"]
+                levels = dim
             if dim["cf"]["axis"] == "T":
                 steps = dim["values"]
 
         level_idx = 0
-        for level in levels:
+        for level in levels["values"]:
             step_idx = 0
             for step in steps:
-                current_field = field["grib2"].copy()
+                current_field = field["grib2"].copy() | levels["grib2"].copy()
                 current_field["level"] = level
                 current_field["level_idx"] = level_idx
                 current_field["name"] = field["name"]
@@ -76,5 +76,4 @@ def parse_config(filename):
                                  "values": LON,
                                  "dims" : geometry["cf"]["coords"]
                                  })
-
     return cfg, fields_dict

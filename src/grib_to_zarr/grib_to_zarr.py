@@ -205,7 +205,7 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore, c: Configuratio
                             dims=d["name"],
                             attrs=d["cf"],
                         )
-                        for d in var["dims"] + var["coordinates"]
+                        for d in var["dims"] # TODO add coordinates 
                     },
                     attrs=var["cf"],
                 )
