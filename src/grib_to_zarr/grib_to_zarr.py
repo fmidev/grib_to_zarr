@@ -77,7 +77,8 @@ class grib_message:
             try:
                 values.append(self.get_long(key))
             except:
-                print("key does not exist: ", key)
+                values.append("missing")
+                #print("key does not exist: ", key)
         return hash(tuple(values))
 
     def get_values(self):
@@ -95,6 +96,24 @@ class grib_message:
 
     def get_long(self, key):
         return ecc.codes_get_long(self.gid, key)
+
+def watch(filepath):
+    """
+    Check if file being written
+    """
+    while True:
+        try:
+            mtime = os.path.getmtime(filepath)
+            if last_mtime is None:
+                last_mtime = mtime
+            elif mtime != last_mtime:
+                print(f"File {filepath} was modified at {time.ctime(mtime)}")
+                last_mtime = mtime
+            else:
+                break
+        except FileNotFoundError:
+            print("File not found (yet)")
+        time.sleep(2)
 
 def grib_new_from_stream(stream):
     """
@@ -197,7 +216,8 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore, c: Configuratio
                         [1 if d.get("unlimited", False) else len(d["values"]) for d in var["dims"]], 
                         np.nan, 
                         chunks=[d["chunk"] for d in var["dims"]], 
-                        dtype="float32") if not isinstance(var.get("values", False),(list,np.ndarray,float,int)) else var.get("values"),
+                        dtype="float32") if not var.get("values", False) else var.get("values"),
+
                     dims=[d["name"] for d in var["dims"]],
                     coords={
                         d["name"]: xr.DataArray(
@@ -224,6 +244,7 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore, c: Configuratio
             time.sleep(3)
 
         for filename in [item for item in dir_content if pattern.search(item)]:
+            watch(filename)
             with store.store.open(filename, "rb") as file:
                 parse_grib(file, ds, vardict, config)
 
@@ -254,7 +275,7 @@ def write_step(q: mp.queues.Queue, store: FileStore, c: Configuration):
             ds.to_zarr(
                 store=store.store,
                 mode="w-",
-                encoding={var: {"compressor": compressor} for var in ds.data_vars},
+                #encoding={var: {"compressor": compressor} for var in ds.data_vars},
                 zarr_format=2,
             )
         except FileExistsError:

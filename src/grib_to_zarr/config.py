@@ -16,7 +16,7 @@ def latlon(geometry):
     # compute grid
     LON, LAT = proj.transform(X,Y)
     
-    return LAT, LON
+    return LAT.tolist(), LON.tolist()
 
 def parse_config(filename):
     """
@@ -52,7 +52,7 @@ def parse_config(filename):
                 current_field["name"] = field["name"]
                 current_field["step"] = step
                 current_field["step_idx"] = step_idx
-                key = hash(tuple([current_field[key] for key in cfg["keys"]]))
+                key = hash(tuple([current_field.get(key,"missing") for key in cfg["keys"]]))
                 fields_dict[key] = current_field
                 step_idx += 1
 
