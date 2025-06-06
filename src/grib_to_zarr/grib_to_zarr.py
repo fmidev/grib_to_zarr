@@ -96,25 +96,6 @@ class grib_message:
     def get_long(self, key):
         return ecc.codes_get_long(self.gid, key)
 
-def watch(filepath):
-    """
-    Check if file being written
-    """
-    last_mtime = None
-    while True:
-        try:
-            mtime = os.path.getmtime(filepath)
-            if last_mtime is None:
-                last_mtime = mtime
-            elif mtime != last_mtime:
-                print(f"File {filepath} was modified at {time.ctime(mtime)}")
-                last_mtime = mtime
-            else:
-                break
-        except FileNotFoundError:
-            print("File not found (yet)")
-        time.sleep(2)
-
 def grib_new_from_stream(stream):
     """
     GRIB message structure looks like this (ref. https://codes.ecmwf.int/grib/format/grib2/sections/0/):
@@ -235,18 +216,17 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore, c: Configuratio
 
         # Allow to set a regex pattern to define what files belong to the step
         pattern = re.compile(config["I/O"]["regex"].format(step=step, t=t))
+        pattern_count = config["I/O"]["regex_count"]
 
-        while not os.path.exists(store.path) or len([item for item in store.store.ls(f"{store.path}/", detail=False) if pattern.search(item)]) < 2:
+        while not store.store.exists(store.path) or len([item for item in store.store.ls(f"{store.path}/", detail=False) if pattern.search(item)]) < pattern_count:
             print("sleep")
             time.sleep(10)
 
         for filename in [item for item in store.store.ls(f"{store.path}/", detail=False) if pattern.search(item)]:
-            watch(filename)
             with store.store.open(filename, "rb") as file:
                 parse_grib(file, ds, vardict, config)
 
         q.put(ds)
-
 
 def write_step(q: mp.queues.Queue, store: FileStore, c: Configuration):
     compressor = numcodecs.Blosc(
