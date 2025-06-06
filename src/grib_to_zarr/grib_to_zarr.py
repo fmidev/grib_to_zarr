@@ -77,7 +77,7 @@ class grib_message:
             try:
                 values.append(self.get_long(key))
             except:
-                print("key does not exist: ", key)
+                values.append(-1)
         return hash(tuple(values))
 
     def get_values(self):
@@ -198,6 +198,7 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore, c: Configuratio
                         np.nan, 
                         chunks=[d["chunk"] for d in var["dims"]], 
                         dtype="float32") if not var.get("values", False) else var.get("values"),
+
                     dims=[d["name"] for d in var["dims"]],
                     coords={
                         d["name"]: xr.DataArray(
@@ -205,7 +206,7 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore, c: Configuratio
                             dims=d["name"],
                             attrs=d["cf"],
                         )
-                        for d in var["dims"]
+                        for d in var["dims"] # TODO add coordinates 
                     },
                     attrs=var["cf"],
                 )
@@ -215,20 +216,17 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore, c: Configuratio
 
         # Allow to set a regex pattern to define what files belong to the step
         pattern = re.compile(config["I/O"]["regex"].format(step=step, t=t))
+        pattern_count = config["I/O"]["regex_count"]
 
-        # Get the content of input storage
-        dir_content = store.store.ls(f"{store.path}/", detail=False)
-
-        while not [item for item in dir_content if pattern.search(item)]:
+        while not store.store.exists(store.path) or len([item for item in store.store.ls(f"{store.path}/", detail=False) if pattern.search(item)]) < pattern_count:
             print("sleep")
-            time.sleep(3)
+            time.sleep(10)
 
-        for filename in [item for item in dir_content if pattern.search(item)]:
+        for filename in [item for item in store.store.ls(f"{store.path}/", detail=False) if pattern.search(item)]:
             with store.store.open(filename, "rb") as file:
                 parse_grib(file, ds, vardict, config)
 
         q.put(ds)
-
 
 def write_step(q: mp.queues.Queue, store: FileStore, c: Configuration):
     compressor = numcodecs.Blosc(
@@ -254,7 +252,7 @@ def write_step(q: mp.queues.Queue, store: FileStore, c: Configuration):
             ds.to_zarr(
                 store=store.store,
                 mode="w-",
-                encoding={var: {"compressor": compressor} for var in ds.data_vars},
+                #encoding={var: {"compressor": compressor} for var in ds.data_vars},
                 zarr_format=2,
             )
         except FileExistsError:
