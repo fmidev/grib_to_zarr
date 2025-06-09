@@ -139,8 +139,8 @@ geometries:
           false_northing: 1332567.
           earth_radius: 6371229.
         coords:
-          - *x
           - *y
+          - *x
 
 variables:
   - name: u
@@ -224,4 +224,5 @@ variables:
       - *x
       
 I/O:
-   regex: "{t.year}{t.month:02d}.*{step:03d}grib2_mbr000"
+   regex: "{t.year}{t.month:02d}.*{step:03d}grib2.*_mbr000"
+   regex_count: 1

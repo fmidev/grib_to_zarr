@@ -216,10 +216,12 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore, c: Configuratio
 
         # Allow to set a regex pattern to define what files belong to the step
         pattern = re.compile(config["I/O"]["regex"].format(step=step, t=t))
-        pattern_count = config["I/O"]["regex_count"]
+        pattern_count = config["I/O"].get("regex_count",1)
+
+        print([item for item in store.store.ls(f"{store.path}/", detail=False) if pattern.search(item)])
 
         while not store.store.exists(store.path) or len([item for item in store.store.ls(f"{store.path}/", detail=False) if pattern.search(item)]) < pattern_count:
-            print("sleep")
+            print("Input data not found (yet).")
             time.sleep(10)
 
         for filename in [item for item in store.store.ls(f"{store.path}/", detail=False) if pattern.search(item)]:
