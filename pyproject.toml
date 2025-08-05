@@ -16,7 +16,8 @@ dependencies = [
 	"eccodes",
 	"fsspec>=2025.3.2",
 	"s3fs",
-	"tqdm"
+	"tqdm",
+	"pyproj"
 ]
 
 [project.optional-dependencies]

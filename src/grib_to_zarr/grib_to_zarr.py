@@ -31,6 +31,9 @@ class FileStore:
         self.protocol = fsspec.utils.get_protocol(uri)
         self.path = uri.split("://", 1)[1]
 
+    def delete(self):
+        fs = fsspec.filesystem(self.protocol, **self.storage_options)
+        fs.rm(self.path, recursive=True)
 
 class InputStore(FileStore):
     def __init__(self, uri: str, storage_options: dict | None = None):
@@ -220,9 +223,16 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore, c: Configuratio
 
         print([item for item in store.store.ls(f"{store.path}/", detail=False) if pattern.search(item)])
 
+        # Wait for input data
+        count = 0
         while not store.store.exists(store.path) or len([item for item in store.store.ls(f"{store.path}/", detail=False) if pattern.search(item)]) < pattern_count:
             print("Input data not found (yet).")
             time.sleep(10)
+            count += 1
+            # terminate after 1/2h
+            if count > 180:
+                q.put(raise TimeoutError(f"Operation timed out after 30 minutes."))
+                return
 
         for filename in [item for item in store.store.ls(f"{store.path}/", detail=False) if pattern.search(item)]:
             with store.store.open(filename, "rb") as file:
@@ -251,6 +261,8 @@ def write_step(q: mp.queues.Queue, store: FileStore, c: Configuration):
     ):
         ds = q.get()
         try:
+            if isinstance(ds, Exception):
+                raise ds
             ds.to_zarr(
                 store=store.store,
                 mode="w-",
@@ -264,9 +276,13 @@ def write_step(q: mp.queues.Queue, store: FileStore, c: Configuration):
                 append_dim="time",
                 zarr_format=2,
             )
+        except TimeoutError as e:
+            print(e)
+            store.delete() # Remove partially loaded data
+            return
         except Exception as e:
             print(e)
-
+            return
 
 def main():
 
@@ -274,7 +290,7 @@ def main():
     mp.set_start_method("spawn", force=True)
 
     parser = argparse.ArgumentParser(
-        description="Fetch command line arguments: year, month, step, stationfile, paramfile"
+        description="Fetch command line arguments: atime, input directory, output directory, configuration file"
     )
     parser.add_argument(
         "--atime", type=str, required=True, help="Analysis time in %Y%m%d%H%M format"
