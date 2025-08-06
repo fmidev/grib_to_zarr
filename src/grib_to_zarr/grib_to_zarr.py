@@ -221,8 +221,6 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore, c: Configuratio
         pattern = re.compile(config["I/O"]["regex"].format(step=step, t=t))
         pattern_count = config["I/O"].get("regex_count",1)
 
-        print([item for item in store.store.ls(f"{store.path}/", detail=False) if pattern.search(item)])
-
         # Wait for input data
         count = 0
         while not store.store.exists(store.path) or len([item for item in store.store.ls(f"{store.path}/", detail=False) if pattern.search(item)]) < pattern_count:
@@ -231,7 +229,7 @@ def load_step(q: mp.queues.Queue, t: datetime, store: FileStore, c: Configuratio
             count += 1
             # terminate after 1/2h
             if count > 180:
-                q.put(raise TimeoutError(f"Operation timed out after 30 minutes."))
+                q.put(TimeoutError(f"Operation timed out after 30 minutes."))
                 return
 
         for filename in [item for item in store.store.ls(f"{store.path}/", detail=False) if pattern.search(item)]:
@@ -318,7 +316,9 @@ def main():
 
     q = mp.Queue()
 
-    storage_options = {"client_kwargs": {"endpoint_url": os.environ["S3_HOST"]}}
+    storage_options = {"client_kwargs": {"endpoint_url": os.environ["S3_HOST"]},
+                       "key": os.environ["AWS_ACCESS_KEY_ID"],
+                       "secret": os.environ["AWS_SECRET_ACCESS_KEY"]}
     input_store = InputStore(args.input, storage_options=storage_options)
     output_store = OutputStore(args.output, storage_options=storage_options)
 
