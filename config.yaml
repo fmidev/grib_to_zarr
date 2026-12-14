@@ -1,4 +1,11 @@
-keys: ["parameterNumber","parameterCategory","discipline","typeOfFirstFixedSurface","level","step"]
+# config.yaml – Example CF-conventions dataset configuration.
+#
+# Describes a two-type vertical grid:
+#   • 65 hybrid sigma-pressure levels (typeOfFirstFixedSurface: 105)
+#   • 1 height level at 0 m                (typeOfFirstFixedSurface: 103)
+#
+# YAML anchors (&name) and aliases (*name) are used so that dimension
+# definitions are written once and referenced in multiple variables.
 
 coordinates:
   - hybrid: &hybrid
@@ -7,12 +14,12 @@ coordinates:
         typeOfFirstFixedSurface: 105
       cf:
         axis: "Z"
-        computed_standard_name:  "air_pressure"
+        computed_standard_name:  "air_pressure"   # custom attribute; not CF standard
         formula:                 "p(n,k,j,i) = ap(k) + b(k)*ps(n,j,i)"
         formula_terms:           "ap: a b: b ps: ps"
         positive:                "down"
         standard_name:           "atmosphere_hybrid_sigma_pressure_coordinate"
-      values: '[i for i in range(1,66)]'
+      values: '[i for i in range(1, 66)]'
       parameters:
         - name: a
           cf:
@@ -60,7 +67,7 @@ coordinates:
           dims:
             - *hybrid
 
-      chunk: 65
+      chunk: 1
 
   - height0: &height0
       name: height0
@@ -73,46 +80,35 @@ coordinates:
       values: [0]
       chunk: 1
 
-  - height2: &height2
-      name: height2
-      grib2:
-        typeOfFirstFixedSurface: 103
+  - steps: &steps
+      name: steps
+      reference_time: "2026-03-27T09:00:00"
       cf:
-        axis: Z
-        standard_name: height
-        units: m
-      values: [2]
+        axis: T
+        standard_name: time
+        units: hours since 2026-03-27 09:00:00
+      values: '[i for i in range(1, 49)]'
       chunk: 1
 
   - x: &x
       name: x
       cf:
         axis: X
-        standard_name: projected x coordinate
+        standard_name: projection_x_coordinate
         units: m
-      values: '[i*2500 for i in range(949)]'
-      chunk: 317
+      values: '[i * 2500 for i in range(949)]'
+      chunk: 949
 
   - y: &y
       name: y
       cf:
         axis: Y
-        standard_name: projected y coordinate
+        standard_name: projection_y_coordinate
         units: m
-      values: '[i*2500 for i in range(1069)]'
-      chunk: 268
+      values: '[i * 2500 for i in range(1069)]'
+      chunk: 1069
 
-  - step: &steps
-      name: time
-      cf:
-        axis: T
-        long_name: leadtime
-        units: hours
-      values: '[i for i in range(12)]'
-      chunk: 1
-      unlimited: true
-
-geometries: 
+geometries:
   - projection_lambert: &lambert
       name: lambert
       grib2:
@@ -132,26 +128,42 @@ geometries:
       cf:
         crs:
           grid_mapping_name: lambert_conformal_conic
-          standard_parallel: [63.3,63.3]
-          longitude_of_central_meridian: 15.
+          standard_parallel: [63.3, 63.3]
+          longitude_of_central_meridian: 15.0
           latitude_of_projection_origin: 63.3
-          false_easting: 1060122.
-          false_northing: 1332567.
-          earth_radius: 6371229.
+          false_easting: 1060122.0
+          false_northing: 1332567.0
+          earth_radius: 6371229.0
         coords:
           - *y
           - *x
 
 variables:
-  - name: u
+  - name: dd
     cf:
-      standard_name: x_wind
+      standard_name: wind_from_direction
+      long_name: wind direction
+      units: degree
+    grib2:
+      discipline: 0
+      parameterCategory: 2
+      parameterNumber: 0
+    geometry: *lambert
+    dims:
+      - *steps
+      - *hybrid
+      - *y
+      - *x
+
+  - name: ff
+    cf:
+      standard_name: wind_speed
+      long_name: wind speed
       units: m s-1
     grib2:
+      discipline: 0
       parameterCategory: 2
-      parameterNumber: 2
-      discipline: 0
-      typeOfFirstFixedSurface: 105
+      parameterNumber: 1
     geometry: *lambert
     dims:
       - *steps
@@ -159,70 +171,17 @@ variables:
       - *y
       - *x
 
-  - name: v
+  - name: uhel-m2s2
     cf:
-      standard_name: y_wind
-      units: m s-1
+      long_name: updraft helicity
+      units: m2 s-2
     grib2:
+      discipline: 0
       parameterCategory: 2
-      parameterNumber: 3
-      discipline: 0
-      typeOfFirstFixedSurface: 105
-    geometry: *lambert
-    dims:
-      - *steps
-      - *hybrid
-      - *y
-      - *x
-
-  - name: q
-    cf:
-      standard_name: specific_humidity
-      units: 1
-    grib2:
-      parameterCategory: 1
-      parameterNumber: 0
-      discipline: 0
-      typeOfFirstFixedSurface: 105
-    geometry: *lambert
-    dims:
-      - *steps
-      - *hybrid
-      - *y
-      - *x
-
-  - name: t
-    cf:
-      standard_name: air_temperature
-      units: K
-    grib2:
-      parameterCategory: 0
-      parameterNumber: 0
-      discipline: 0
-      typeOfFirstFixedSurface: 105
-    geometry: *lambert
-    dims:
-      - *steps
-      - *hybrid
-      - *y
-      - *x
-
-  - name: ps
-    cf:
-      standard_name: surface_air_pressure
-      units: Pa
-    grib2:
-      parameterCategory: 3
-      parameterNumber: 0
-      discipline: 0
-      typeOfFirstFixedSurface: 103
+      parameterNumber: 197
     geometry: *lambert
     dims:
       - *steps
       - *height0
       - *y
       - *x
-      
-I/O:
-   regex: "{t.year}{t.month:02d}.*{step:03d}grib2.*_mbr000"
-   regex_count: 1
